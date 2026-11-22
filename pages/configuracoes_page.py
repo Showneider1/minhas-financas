@@ -402,6 +402,30 @@ layout = dbc.Container(
         ),
         # Toast de feedback (posição fixa)
         html.Div(id="config-feedback"),
+        # LGPD — portabilidade de dados (somente leitura)
+        dbc.Card(
+            dbc.CardBody(
+                [
+                    html.H5(
+                        [html.I(className="bi bi-download me-2"), "Meus dados (LGPD)"],
+                        className="mb-2",
+                    ),
+                    html.P(
+                        "Baixe uma cópia completa dos seus dados em JSON. "
+                        "Nenhum registro é alterado ou excluído.",
+                        className="text-muted small mb-3",
+                    ),
+                    dbc.Button(
+                        "Baixar meus dados",
+                        id="btn-exportar-meus-dados",
+                        color="outline-primary",
+                        size="sm",
+                    ),
+                    dcc.Download(id="download-meus-dados"),
+                ]
+            ),
+            className="shadow-sm border-0 mt-4",
+        ),
         # Modais estáticos
         modal_categoria,
         modal_conta,

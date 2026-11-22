@@ -4,10 +4,11 @@ Arquitetura correta: botões de ação ficam no layout estático (configuracoes_
 eliminando o bug de modal abrindo sozinho ao trocar de aba.
 """
 
+import json
 from decimal import Decimal, InvalidOperation
 
 import dash_bootstrap_components as dbc
-from dash import ALL, Input, Output, State, ctx, html, no_update
+from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 
 from app import app
 from config.logging_config import app_logger
@@ -17,6 +18,7 @@ from schemas.account_schema import AccountCreate, AccountType
 from schemas.category_schema import CategoryCreate
 from services.account_service import AccountService
 from services.category_service import CategoryService
+from services.data_export_service import UserDataExportService
 from utils.exceptions import AuthenticationError
 
 # ─── Helper de Toast ────────────────────────────────────────────────────────
@@ -727,3 +729,27 @@ def delete_conta(n_clicks, auth_data, trigger_val):
     except Exception as e:
         app_logger.error(f"Erro ao excluir conta: {e}")
         return no_update, _toast("Não foi possível excluir.", "danger", "exclamation-triangle-fill")
+
+
+@app.callback(
+    Output("download-meus-dados", "data"),
+    Input("btn-exportar-meus-dados", "n_clicks"),
+    State("auth-store", "data"),
+    prevent_initial_call=True,
+)
+def exportar_meus_dados(n_clicks, auth_data):
+    """Exportação LGPD: snapshot completo e somente leitura do titular."""
+    if not n_clicks:
+        return no_update
+    try:
+        user_id = resolve_user(auth_data)
+        with get_db_session() as db:
+            payload = UserDataExportService(db).build_export(user_id)
+        content = json.dumps(payload, ensure_ascii=False, indent=2)
+        app_logger.info(f"Exportação LGPD realizada (usuário {user_id})")
+        return dcc.send_string(content, filename=f"meus-dados-{user_id}.json")
+    except AuthenticationError:
+        return no_update
+    except Exception as e:
+        app_logger.error(f"Erro na exportação LGPD: {e}")
+        return no_update
