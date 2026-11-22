@@ -42,3 +42,16 @@ jobs:
 
       - name: Run tests with in-memory SQLite
         run: python -m pytest tests/ -ra -p no:cacheprovider
+
+      # Varreduras informativas: não bloqueiam o merge enquanto a dívida
+      # pré-existente não é saneada. Remover continue-on-error após triagem.
+      - name: Install security scanners
+        run: pip install bandit pip-audit
+
+      - name: Bandit (SAST)
+        continue-on-error: true
+        run: bandit -r services callbacks middleware config database -q
+
+      - name: pip-audit (dependências)
+        continue-on-error: true
+        run: pip-audit -r requirements.txt

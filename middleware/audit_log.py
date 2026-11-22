@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from config.settings import settings
+from utils.privacy import mask_email
 
 # Logger de auditoria
 audit_logger = logging.getLogger("audit")
@@ -49,7 +50,7 @@ class AuditLog:
     def log_login(user_id: int, email: str, success: bool = True):
         """Registra tentativa de login."""
         action = "user.login.success" if success else "user.login.failed"
-        AuditLog.log_action(action, user_id, {"email": email})
+        AuditLog.log_action(action, user_id, {"email": mask_email(email)})
 
     @staticmethod
     def log_logout(user_id: int):

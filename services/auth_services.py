@@ -24,6 +24,7 @@ from utils.exceptions import (
     InvalidCredentialsError,
     InvalidPasswordError,
 )
+from utils.privacy import mask_email
 from utils.validators import is_valid_password
 
 
@@ -56,7 +57,9 @@ class AuthService:
             )
         # Verifica se email já existe
         if self.user_repo.email_exists(data.email):
-            app_logger.warning(f"Tentativa de registro com email existente: {data.email}")
+            app_logger.warning(
+                f"Tentativa de registro com email existente: {mask_email(data.email)}"
+            )
             raise EmailAlreadyExistsError()
 
         # Valida senha
@@ -74,7 +77,7 @@ class AuthService:
             password_hash=password_hash,
         )
 
-        app_logger.info(f"Novo usuário registrado: {user.id} - {user.email}")
+        app_logger.info(f"Novo usuário registrado: {user.id} - {mask_email(user.email)}")
         audit_log.log_action(
             action="user.register",
             user_id=user.id,
@@ -94,7 +97,7 @@ class AuthService:
         # Verifica rate limit de login (email + IP)
         allowed, retry_after = rate_limiter.check_login_attempts(data.email)
         if not allowed:
-            app_logger.warning(f"Rate limit de login excedido: {data.email}")
+            app_logger.warning(f"Rate limit de login excedido: {mask_email(data.email)}")
             raise AuthenticationError(
                 message=f"Muitas tentativas de login. Tente novamente em {retry_after} segundos.",
                 code="RATE_LIMIT_LOGIN",
@@ -117,19 +120,21 @@ class AuthService:
 
         if not user:
             rate_limiter.record_login_attempt(data.email)
-            app_logger.warning(f"Tentativa de login com email inexistente: {data.email}")
+            app_logger.warning(
+                f"Tentativa de login com email inexistente: {mask_email(data.email)}"
+            )
             raise InvalidCredentialsError()
 
         # Verifica senha
         if not verify_password(data.password, user.password_hash):
             rate_limiter.record_login_attempt(data.email)
-            app_logger.warning(f"Tentativa de login com senha incorreta: {data.email}")
+            app_logger.warning(f"Tentativa de login com senha incorreta: {mask_email(data.email)}")
             audit_log.log_login(user.id, user.email, success=False)
             raise InvalidCredentialsError()
 
         # Verifica se usuário está ativo
         if not user.is_active:
-            app_logger.warning(f"Tentativa de login de usuário inativo: {data.email}")
+            app_logger.warning(f"Tentativa de login de usuário inativo: {mask_email(data.email)}")
             raise AuthenticationError(
                 message="Usuário inativo. Entre em contato com o suporte.",
                 code="USER_INACTIVE",
@@ -145,7 +150,7 @@ class AuthService:
         access_token = create_access_token({"sub": str(user.id)})
         refresh_token = issue_refresh_token(self.db, user.id)
 
-        app_logger.info(f"Login bem-sucedido: {user.id} - {user.email}")
+        app_logger.info(f"Login bem-sucedido: {user.id} - {mask_email(user.email)}")
         audit_log.log_login(user.id, user.email, success=True)
 
         return TokenResponse(

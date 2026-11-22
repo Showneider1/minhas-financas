@@ -17,6 +17,7 @@ from email.mime.text import MIMEText
 from typing import Any
 
 from config.logging_config import app_logger
+from utils.privacy import mask_email
 
 
 def _get_smtp_config() -> dict:
@@ -60,7 +61,7 @@ def send_email(to: str, subject: str, html_body: str) -> bool:
             server.starttls()
             server.login(cfg["user"], cfg["password"])
             server.sendmail(cfg["user"], to, msg.as_string())
-        app_logger.info(f"[EmailService] E-mail enviado para {to} | Assunto: {subject}")
+        app_logger.info(f"[EmailService] E-mail enviado para {mask_email(to)} | Assunto: {subject}")
         return True
     except smtplib.SMTPAuthenticationError:
         app_logger.error(
