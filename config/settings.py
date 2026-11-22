@@ -7,12 +7,12 @@ from pathlib import Path
 
 # Tenta importar do pydantic v2, senão usa v1
 try:
-    from pydantic import ConfigDict, field_validator
+    from pydantic import ConfigDict, field_validator, model_validator
     from pydantic_settings import BaseSettings
 
     PYDANTIC_V2 = True
 except ImportError:
-    from pydantic import BaseSettings, validator
+    from pydantic import BaseSettings, root_validator, validator
 
     PYDANTIC_V2 = False
 
@@ -20,6 +20,38 @@ except ImportError:
 from dotenv import load_dotenv
 
 load_dotenv()
+
+_OPEN_FINANCE_PROVIDERS = frozenset({"pluggy", "belvo"})
+
+
+def _validate_open_finance_production(
+    *,
+    client_id,
+    client_secret,
+    provider,
+    base_url,
+    webhook_secret,
+    timeout,
+) -> None:
+    """Valida a PoC em produção. Mensagens nunca incluem valores de segredos."""
+    if not (client_id or "").strip() or not (client_secret or "").strip():
+        raise ValueError(
+            "OPEN_FINANCE_ENABLED=True em produção exige OPEN_FINANCE_CLIENT_ID e "
+            "OPEN_FINANCE_CLIENT_SECRET. Configure via variáveis de ambiente/vault."
+        )
+    if (provider or "").strip() not in _OPEN_FINANCE_PROVIDERS:
+        raise ValueError("OPEN_FINANCE_PROVIDER deve ser 'pluggy' ou 'belvo' em produção.")
+    url = (base_url or "").strip()
+    if not url or not url.startswith("https://"):
+        raise ValueError("OPEN_FINANCE_BASE_URL é obrigatório e deve começar com https://.")
+    if not (webhook_secret or "").strip():
+        raise ValueError("OPEN_FINANCE_WEBHOOK_SECRET é obrigatório em produção.")
+    try:
+        timeout_int = int(timeout)
+    except (TypeError, ValueError):
+        timeout_int = 0
+    if not 1 <= timeout_int <= 60:
+        raise ValueError("OPEN_FINANCE_TIMEOUT deve estar entre 1 e 60 segundos.")
 
 
 class Settings(BaseSettings):
@@ -83,6 +115,20 @@ class Settings(BaseSettings):
     AUDIT_ENABLED: bool = True
 
     # ===============================
+    # OPEN FINANCE (PoC — agregador; ver ADR-006)
+    # ===============================
+    # Desligado por padrão: a integração é sandbox, sem credenciais reais e sem
+    # custo. NENHUM token/CPF/número de conta é persistido (tokens só em memória).
+    OPEN_FINANCE_ENABLED: bool = False
+    OPEN_FINANCE_PROVIDER: str = "pluggy"
+    OPEN_FINANCE_BASE_URL: str = ""
+    OPEN_FINANCE_CLIENT_ID: str = ""
+    OPEN_FINANCE_CLIENT_SECRET: str = ""
+    OPEN_FINANCE_REDIRECT_URI: str = ""
+    OPEN_FINANCE_WEBHOOK_SECRET: str = ""
+    OPEN_FINANCE_TIMEOUT: int = 10
+
+    # ===============================
     # VALIDAÇÃO CRÍTICA PARA DEPLOY
     # ===============================
     if PYDANTIC_V2:
@@ -136,6 +182,41 @@ class Settings(BaseSettings):
                     "Defina valores longos e aleatórios via variáveis de ambiente."
                 )
             return v
+
+    if PYDANTIC_V2:
+
+        @model_validator(mode="after")
+        def _open_finance_prod_credentials(self):
+            """Fail-fast: PoC ligada em produção exige configuração completa e segura."""
+            if (
+                os.getenv("ENVIRONMENT", "development") == "production"
+                and self.OPEN_FINANCE_ENABLED
+            ):
+                _validate_open_finance_production(
+                    client_id=self.OPEN_FINANCE_CLIENT_ID,
+                    client_secret=self.OPEN_FINANCE_CLIENT_SECRET,
+                    provider=self.OPEN_FINANCE_PROVIDER,
+                    base_url=self.OPEN_FINANCE_BASE_URL,
+                    webhook_secret=self.OPEN_FINANCE_WEBHOOK_SECRET,
+                    timeout=self.OPEN_FINANCE_TIMEOUT,
+                )
+            return self
+    else:
+
+        @root_validator(skip_on_failure=True)
+        def _open_finance_prod_credentials(cls, values):
+            if os.getenv("ENVIRONMENT", "development") == "production" and values.get(
+                "OPEN_FINANCE_ENABLED"
+            ):
+                _validate_open_finance_production(
+                    client_id=values.get("OPEN_FINANCE_CLIENT_ID"),
+                    client_secret=values.get("OPEN_FINANCE_CLIENT_SECRET"),
+                    provider=values.get("OPEN_FINANCE_PROVIDER"),
+                    base_url=values.get("OPEN_FINANCE_BASE_URL"),
+                    webhook_secret=values.get("OPEN_FINANCE_WEBHOOK_SECRET"),
+                    timeout=values.get("OPEN_FINANCE_TIMEOUT"),
+                )
+            return values
 
 
 # Cria diretórios necessários automaticamente

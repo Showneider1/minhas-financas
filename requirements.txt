@@ -35,6 +35,12 @@ cachetools>=5.3,<7.0
 ofxparse==0.21
 
 # ================================================
+# HTTP (Open Finance PoC — ADR-006)
+# ================================================
+# Já vinha transitivamente; declarado explicitamente para o cliente lazy.
+requests>=2.32,<3.0
+
+# ================================================
 # Export
 # ================================================
 openpyxl==3.1.5

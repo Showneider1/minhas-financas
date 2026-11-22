@@ -42,3 +42,26 @@ automaticamente. A execução de exclusão de registros financeiros exige
 3. Conectar `soft_delete_user()` a um fluxo de anonimização com revogação de sessões.
 4. Definir, com aprovação, o destino dos registros financeiros na eliminação.
 5. Limpar PII dos logs e implementar rotação do `audit_log`.
+
+## Open Finance (PoC — ADR-006)
+
+- **Tokens só em memória:** `access_token`/`refresh_token` e `client_secret` não são
+  gravados em banco, arquivo, cache ou log. O cliente (`config/open_finance_client.py`)
+  guarda o token apenas na instância; ao descartá-lo, o valor desaparece. Nenhuma
+  credencial real é usada nesta PoC.
+- **Revogação mantém transações:** revogar o consentimento apenas interrompe o sync.
+  Lançamentos já importados permanecem intactos (sem exclusão e sem estorno
+  compensatório — o estorno canônico é `CANCELLED`, ADR-002). Não há token persistido
+  a invalidar em banco nesta fase.
+- **SENSITIVE_FIELDS:** se algum modelo/exportação passar a incluir colunas de
+  integração, `services/data_export_service.py::SENSITIVE_FIELDS` deve passar a incluir
+  `access_token`, `refresh_token` e `client_secret` (além de `password_hash`,
+  `token_hash`, `secret_key`, `jti_hash`) para que a portabilidade não exponha segredos.
+- **Consentimento granular:** o sync deve ser autorizado por conta/escopo e pelo
+  titular, com `consent_expires_at` verificado antes de cada execução. Consentimento
+  expirado aborta o sync sem chamada ao agregador.
+- **Minimização:** não persistir CPF, números de conta, payload cru nem segredo de
+  webhook. O relatório de sync contém apenas contadores, ids internos de transação e
+  motivos de ignorância — nunca dados pessoais do titular.
+- **Base legal e custo:** uso em produção depende de consentimento válido (art. 7º,
+  I/IV), contrato com o agregador e aprovação de custo — ver ADR-006.
