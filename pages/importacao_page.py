@@ -1,5 +1,7 @@
 """Página de Importação Bancária (OFX/CSV)."""
 
+from datetime import date
+
 import dash_bootstrap_components as dbc
 from dash import dcc, html
 
@@ -137,6 +139,196 @@ def layout():
                     ),
                 ],
                 className="mb-3",
+            ),
+            # ─── Demonstração Open Finance (pré-visualização, modo demo) ─────
+            dbc.Row(
+                [
+                    dbc.Col(
+                        dbc.Card(
+                            [
+                                dbc.CardHeader(
+                                    [
+                                        html.I(
+                                            className="bi bi-cloud-arrow-up-fill me-2 "
+                                            "text-info"
+                                        ),
+                                        "Demonstrar importação bancária",
+                                    ],
+                                    className="bg-white fw-bold border-0 pb-0",
+                                ),
+                                dbc.CardBody(
+                                    [
+                                        html.P(
+                                            "Prévia de extrato em modo de "
+                                            "demonstração (fixtures fictícias). "
+                                            "Não grava lançamentos, não altera "
+                                            "saldo e não exige migração.",
+                                            className="text-muted small mb-3",
+                                        ),
+                                        dbc.Row(
+                                            [
+                                                dbc.Col(
+                                                    [
+                                                        dbc.Label(
+                                                            "Conta de destino",
+                                                            className="fw-bold small",
+                                                        ),
+                                                        dbc.Select(
+                                                            id="openfinance-demo-account",
+                                                            placeholder="Selecione a conta",
+                                                        ),
+                                                    ],
+                                                    width=12,
+                                                    md=3,
+                                                ),
+                                                dbc.Col(
+                                                    [
+                                                        dbc.Label(
+                                                            "Período",
+                                                            className="fw-bold small",
+                                                        ),
+                                                        dcc.DatePickerRange(
+                                                            id="openfinance-demo-periodo",
+                                                            display_format="DD/MM/YYYY",
+                                                            start_date=date(2026, 12, 1),
+                                                            end_date=date(2026, 12, 31),
+                                                        ),
+                                                    ],
+                                                    width=12,
+                                                    md=3,
+                                                ),
+                                                dbc.Col(
+                                                    [
+                                                        dbc.Label(
+                                                            "&nbsp;",
+                                                            className="fw-bold small",
+                                                        ),
+                                                        dbc.Button(
+                                                            [
+                                                                html.I(
+                                                                    className="bi bi-search me-1"
+                                                                ),
+                                                                "Carregar prévia demo",
+                                                            ],
+                                                            id="btn-load-demo-preview",
+                                                            color="info",
+                                                            className="w-100",
+                                                        ),
+                                                    ],
+                                                    width=12,
+                                                    md=2,
+                                                ),
+                                                dbc.Col(
+                                                    [
+                                                        dbc.Label(
+                                                            "&nbsp;",
+                                                            className="fw-bold small",
+                                                        ),
+                                                        html.Div(
+                                                            id="openfinance-demo-feedback",
+                                                            className="text-muted small",
+                                                        ),
+                                                    ],
+                                                    width=12,
+                                                    md=4,
+                                                ),
+                                            ],
+                                            className="mb-3",
+                                        ),
+                                        dcc.Store(id="openfinance-demo-store", data=[]),
+                                        dcc.Store(
+                                            id="openfinance-demo-page-current", data=1
+                                        ),
+                                        dcc.Loading(
+                                            html.Div(
+                                                id="openfinance-demo-preview-container"
+                                            ),
+                                            type="dot",
+                                        ),
+                                        html.Div(
+                                            id="openfinance-demo-pagination",
+                                            className="mt-2",
+                                        ),
+                                        html.Hr(className="my-3"),
+                                        html.H6(
+                                            "Confirmar importação demo",
+                                            className="fw-bold mb-2",
+                                        ),
+                                        dbc.Row(
+                                            [
+                                                dbc.Col(
+                                                    [
+                                                        dbc.Label(
+                                                            "Conta destino (real)",
+                                                            className="fw-bold small",
+                                                        ),
+                                                        dbc.Select(
+                                                            id="openfinance-confirm-account",
+                                                            placeholder="Selecione a conta destino",
+                                                        ),
+                                                    ],
+                                                    width=12,
+                                                    md=3,
+                                                ),
+                                                dbc.Col(
+                                                    [
+                                                        dbc.Label(
+                                                            "Itens a importar",
+                                                            className="fw-bold small",
+                                                        ),
+                                                        dcc.Checklist(
+                                                            id="openfinance-confirm-items",
+                                                            options=[],
+                                                            value=[],
+                                                            inline=False,
+                                                            className="small",
+                                                        ),
+                                                    ],
+                                                    width=12,
+                                                    md=5,
+                                                ),
+                                                dbc.Col(
+                                                    [
+                                                        dbc.Label(
+                                                            "&nbsp;",
+                                                            className="fw-bold small",
+                                                        ),
+                                                        dbc.Button(
+                                                            [
+                                                                html.I(
+                                                                    className="bi bi-check-circle me-1"
+                                                                ),
+                                                                "Confirmar importação",
+                                                            ],
+                                                            id="btn-confirm-demo-import",
+                                                            color="success",
+                                                            className="w-100",
+                                                        ),
+                                                        html.Div(
+                                                            id="openfinance-confirm-summary",
+                                                            className="small mt-2",
+                                                        ),
+                                                    ],
+                                                    width=12,
+                                                    md=4,
+                                                ),
+                                            ],
+                                            className="mb-3",
+                                        ),
+                                        html.Div(
+                                            id="openfinance-confirm-feedback",
+                                            className="mt-2",
+                                        ),
+                                        dcc.Store(id="openfinance-confirm-store", data=[]),
+                                    ]
+                                ),
+                            ],
+                            className="shadow-sm border-0",
+                        ),
+                        width=12,
+                    ),
+                ],
+                className="mb-4",
             ),
         ],
         fluid=True,

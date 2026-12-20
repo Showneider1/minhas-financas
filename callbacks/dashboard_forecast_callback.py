@@ -1,6 +1,22 @@
 """
-Addon de callback: card de Projeção do Mês no Dashboard.
-Adicione ao final do dashboard_callbacks.py existente (ou importe separado).
+Addon de callback: card de Saldo Projetado a 30 dias no Dashboard.
+
+Usa `DashboardService.get_projecao_30_dias` como única fonte de cálculo.
+O card responde: "dado o saldo atual, quanto sobra em 30 dias considerando
+os lançamentos pendentes?".
+
+Diferença de escopo em relação ao antigo `get_forecast_balance`:
+- `get_forecast_balance(start_date, end_date)`: base = get_period_summary
+  (fluxo pagas+pendentes dentro do intervalo do date picker).
+  Pergunta: "quanto este mês fecha?" Não conhece o saldo atual da conta.
+- `get_projecao_30_dias(reference_date)`: base = get_total_balance
+  (saldo atual da conta).
+  Pergunta: "dado o saldo atual, quanto sobra em 30 dias?" Separa vencidos
+  dos próximos vencimentos e lista os lançamentos que compõem cada total.
+
+As bases são diferentes e as perguntas também — os dois métodos coexistem,
+mas este card agora exibe a projeção de 30 dias. Não há dois números com o
+mesmo rótulo.
 """
 
 from datetime import date, datetime
@@ -16,24 +32,19 @@ from services.dashboard_service import DashboardService
 from utils.exceptions import AuthenticationError
 
 
-def _fmt(v) -> tuple:
-    # Borda de exibição (sem aritmética aqui).
+def _fmt_brl(v) -> str:
+    """Formata Decimal para BRL na borda de exibição (sem aritmética)."""
     from decimal import Decimal as _D
 
     amount = v if isinstance(v, _D) else _D(str(v or 0))
-    cor = "text-success" if amount >= 0 else "text-danger"
     txt = f"R$ {abs(amount):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     sinal = "+" if amount >= 0 else "-"
-    return cor, f"{sinal} {txt}"
+    return f"{sinal} {txt}"
 
 
-def _fmt_brl(v, *, positive: bool) -> str:
-    # Borda de exibição com sinal explícito (sem aritmética aqui).
-    from decimal import Decimal as _D
-
-    amount = v if isinstance(v, _D) else _D(str(v or 0))
-    txt = f"R$ {abs(amount):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return f"+ {txt}" if positive else f"- {txt}"
+def _valor_classe(t) -> str:
+    """Classe de cor pelo tipo da transação (entrada = verde, saída = vermelho)."""
+    return "text-success" if t.transaction_type.value == "INCOME" else "text-danger"
 
 
 @app.callback(
@@ -45,77 +56,112 @@ def _fmt_brl(v, *, positive: bool) -> str:
 )
 def update_forecast(start_date, end_date, _reload, auth_data):
     try:
-        # P0 (IDOR): usuário derivado do JWT.
         user_id = resolve_user(auth_data)
     except AuthenticationError:
         return html.Div()
 
     try:
-        dt_start = (
-            datetime.fromisoformat(start_date).date() if start_date else date.today().replace(day=1)
-        )
-        dt_end = datetime.fromisoformat(end_date).date() if end_date else date.today()
-    except (TypeError, ValueError):
-        dt_start = date.today().replace(day=1)
-        dt_end = date.today()
+        # Data de referência: hoje por padrão; se o date picker estiver preenchido,
+        # usa a data inicial como referência (não afeta a janela de 30 dias).
+        reference_date = date.today()
+        if start_date:
+            try:
+                reference_date = datetime.fromisoformat(start_date).date()
+            except (TypeError, ValueError):
+                pass
 
-    try:
         with get_db_session() as db:
-            data = DashboardService(db).get_forecast_balance(user_id, dt_start, dt_end)
+            data = DashboardService(db).get_projecao_30_dias(
+                user_id, reference_date=reference_date
+            )
     except Exception as e:
         app_logger.error(f"Projeção: {e}")
         return html.Div("Erro ao carregar projeção", className="text-danger")
 
-    ef = data["efetivado"]
-    prev = data["previsto"]
-    delta = data["delta"]
+    saldo_atual = data["saldo_atual"]
+    entradas = data["entradas_pendentes"]
+    saidas = data["saidas_pendentes"]
+    projetado = data["saldo_projetado"]
+    vencidos = data["vencidos"]
 
-    ef_cls, ef_txt = _fmt(ef)
-    prev_cls, prev_txt = _fmt(prev)
-    delt_cls, delt_txt = _fmt(delta)
+    projetado_cls = "text-success" if projetado >= 0 else "text-danger"
+    proj_label = "🟢 Saldo positivo" if projetado >= 0 else "🔴 Saldo negativo"
 
-    prev_label = "🟢 Fecha no azul" if prev >= 0 else "🔴 Fecha no vermelho"
+    vencidos_list = []
+    for t in vencidos[:5]:
+        vencidos_list.append(
+            html.Div(
+                [
+                    html.Span(
+                        t.due_date.strftime("%d/%m"), className="small text-muted me-2"
+                    ),
+                    html.Span(
+                        t.description,
+                        className="small fw-semibold text-truncate d-inline-block",
+                        style={"maxWidth": "150px"},
+                    ),
+                    html.Span(
+                        _fmt_brl(t.base_amount),
+                        className=f"small fw-bold {_valor_classe(t)} float-end",
+                    ),
+                ],
+                className="d-flex align-items-center mb-1",
+            )
+        )
+    if not vencidos_list:
+        vencidos_list = [html.Div("Nenhum vencido.", className="text-muted small")]
+    if len(vencidos) > 5:
+        vencidos_list.append(
+            html.Div(
+                f"... e mais {len(vencidos) - 5}", className="text-muted small"
+            )
+        )
 
     card = dbc.Card(
         [
-            dbc.CardHeader(html.H6("📊 Projeção do Mês", className="mb-0 fw-bold")),
+            dbc.CardHeader(
+                html.H6("📊 Saldo Projetado (30 dias)", className="mb-0 fw-bold")
+            ),
             dbc.CardBody(
                 [
-                    # Linha 1: Efetivado vs Previsto
                     dbc.Row(
                         [
                             dbc.Col(
                                 [
                                     html.Small(
-                                        "✅ Efetivado até hoje", className="text-muted d-block"
+                                        "Saldo atual", className="text-muted d-block"
                                     ),
-                                    html.Span(ef_txt, className=f"fs-5 fw-bold {ef_cls}"),
+                                    html.Span(
+                                        _fmt_brl(saldo_atual),
+                                        className="fs-5 fw-bold text-primary",
+                                    ),
                                 ],
                                 width=6,
                             ),
                             dbc.Col(
                                 [
                                     html.Small(
-                                        "🔮 Previsto (mês todo)", className="text-muted d-block"
+                                        "Saldo projetado", className="text-muted d-block"
                                     ),
-                                    html.Span(prev_txt, className=f"fs-5 fw-bold {prev_cls}"),
+                                    html.Span(
+                                        _fmt_brl(projetado),
+                                        className=f"fs-5 fw-bold {projetado_cls}",
+                                    ),
                                 ],
                                 width=6,
                             ),
                         ],
                         className="mb-3",
                     ),
-                    # Barra de progresso visual efetivado/previsto
-                    _build_progress(ef, prev),
-                    html.Hr(className="my-2"),
-                    # Detalhes pendentes
                     dbc.Row(
                         [
                             dbc.Col(
                                 [
-                                    html.Small("Receitas pendentes", className="text-muted"),
+                                    html.Small(
+                                        "Entradas previstas", className="text-muted d-block"
+                                    ),
                                     html.Div(
-                                        _fmt_brl(data["rec_pendente"], positive=True),
+                                        _fmt_brl(entradas),
                                         className="text-success small fw-semibold",
                                     ),
                                 ],
@@ -123,30 +169,39 @@ def update_forecast(start_date, end_date, _reload, auth_data):
                             ),
                             dbc.Col(
                                 [
-                                    html.Small("Despesas pendentes", className="text-muted"),
+                                    html.Small(
+                                        "Saídas previstas", className="text-muted d-block"
+                                    ),
                                     html.Div(
-                                        _fmt_brl(data["desp_pendente"], positive=False),
+                                        _fmt_brl(saidas),
                                         className="text-danger small fw-semibold",
                                     ),
                                 ],
                                 width=6,
                             ),
                         ],
-                        className="mb-2",
+                        className="mb-3",
                     ),
-                    # Badge de veredicto
+                    html.Hr(className="my-2"),
+                    html.Small(
+                        "Vencidos (não entram no projetado)",
+                        className="text-muted d-block mb-1",
+                    ),
+                    html.Div(vencidos_list, className="mb-3"),
                     html.Div(
                         [
                             dbc.Badge(
-                                prev_label,
-                                color="success" if prev >= 0 else "danger",
+                                proj_label,
+                                color="success" if projetado >= 0 else "danger",
                                 className="me-2 rounded-pill",
                             ),
                             html.Small(
                                 [
-                                    "Delta de ",
-                                    html.Span(delt_txt, className=f"fw-bold {delt_cls}"),
-                                    " ainda a realizar",
+                                    "Referência: ",
+                                    html.Span(
+                                        reference_date.strftime("%d/%m/%Y"),
+                                        className="fw-bold",
+                                    ),
                                 ],
                                 className="text-muted",
                             ),
@@ -159,27 +214,3 @@ def update_forecast(start_date, end_date, _reload, auth_data):
     )
 
     return card
-
-
-def _build_progress(ef, prev):
-    """Barra verde/cinza: quanto do previsto já foi efetivado."""
-    from decimal import Decimal as _D
-
-    ef_d = ef if isinstance(ef, _D) else _D(str(ef or 0))
-    prev_d = prev if isinstance(prev, _D) else _D(str(prev or 0))
-    if prev_d <= 0:
-        pct = 100
-    elif ef_d <= 0:
-        pct = 0
-    else:
-        pct = min(100, int(ef_d / prev_d * 100))
-
-    label = f"{pct}% efetivado"
-    color = "success" if pct >= 70 else ("warning" if pct >= 40 else "danger")
-
-    return html.Div(
-        [
-            html.Small(label, className="text-muted mb-1 d-block"),
-            dbc.Progress(value=pct, color=color, className="mb-1", style={"height": "8px"}),
-        ]
-    )

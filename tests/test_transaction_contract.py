@@ -76,6 +76,42 @@ def test_reversal_removes_from_balance(db, sample_user, sample_account, sample_c
     assert bal == Decimal("5000.00")
 
 
+def test_cancel_idempotent_balance_not_reverted_twice(
+    db, sample_user, sample_account, sample_category
+):
+    """Cancelar um lançamento pago duas vezes não reverte o saldo duas vezes.
+
+    O estorno é CANCELLED terminal: a 2ª chamada é um no-op (retorna True antecipado),
+    preservando paid_date e metadados, e o saldo volta ao estado pós-1º cancelamento.
+    """
+    svc = FinanceService(db)
+    tx = _create(db, sample_user.id, sample_account.id, sample_category.id)
+    assert tx.status == TransactionStatus.PAID
+
+    bal = BalanceService(db)
+    bal_pago = bal.get_account_balance(sample_account.id, sample_user.id)
+    assert bal_pago == Decimal("5000.00") - Decimal("100.00")
+
+    # 1º cancelamento: saldo volta ao initial_balance.
+    assert svc.delete_transaction(tx.id, sample_user.id) is True
+    db.refresh(tx)
+    assert tx.status == TransactionStatus.CANCELLED
+    assert tx.paid_date is not None  # histórico preservado
+    bal_apos_1o = bal.get_account_balance(sample_account.id, sample_user.id)
+    assert bal_apos_1o == Decimal("5000.00")
+
+    # 2º cancelamento (repetição): não reverte novamente; saldo inalterado.
+    assert svc.delete_transaction(tx.id, sample_user.id) is True
+    db.refresh(tx)
+    assert tx.status == TransactionStatus.CANCELLED
+    assert tx.paid_date is not None  # paid_date ainda preservado
+    bal_apos_2o = bal.get_account_balance(sample_account.id, sample_user.id)
+    assert bal_apos_2o == bal_apos_1o == Decimal("5000.00")
+
+    # Não há duplicação: a linha continua sendo uma única.
+    assert db.query(Transaction).filter(Transaction.id == tx.id).count() == 1
+
+
 def test_cancelled_cannot_be_paid(db, sample_user, sample_account, sample_category):
     tx = _create(db, sample_user.id, sample_account.id, sample_category.id)
     tx.status = TransactionStatus.CANCELLED

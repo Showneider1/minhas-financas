@@ -21,6 +21,7 @@ _CALLBACK_MODULES = [
     "callbacks.importacao_callbacks",
     "callbacks.relatorios_callbacks",
     "callbacks.dashboard_projection_callback",
+    "callbacks.openfinance_demo_callbacks",
 ]
 
 for _module_name in _CALLBACK_MODULES:

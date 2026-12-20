@@ -23,7 +23,7 @@ from services.credit_card_service import CreditCardService
 from services.investment_service import InvestmentService
 from services.vault_service import VaultService
 from utils.date_helpers import get_month_range
-from utils.money import Q2, to_money2
+from utils.money import Q2, money_sum, to_money2
 
 ZERO = Decimal("0.00")
 
@@ -420,6 +420,74 @@ class DashboardService:
             .limit(limit)
             .all()
         )
+
+    def get_projecao_30_dias(
+        self, user_id: int, reference_date: date | None = None
+    ) -> dict[str, Any]:
+        """Saldo atual + entradas e saídas pendentes nos próximos 30 dias → saldo projetado.
+
+        Regra:
+        - saldo_atual = saldo calculado das contas (BalanceService, regra única).
+        - Entradas/saídas pendentes = INCOME/EXPENSE com status PENDING, sem paid_date,
+          due_date dentro da janela [referência, referência + 30 dias].
+        - TRANSFER nunca entra (não é vencimento de resultado).
+        - CANCELLED nunca entra (status PENDING exclui cancelados por construção).
+        - Vencidos (due_date < referência) são listados à parte dos próximos vencimentos.
+        - Todos os valores são Decimal; não há conversão para float no cálculo.
+
+        Retorna dicionário com totais e as listas de lançamentos que compõem cada total,
+        permitindo conferir a composição na tela.
+        """
+        today = reference_date or date.today()
+        horizon = today + timedelta(days=30)
+
+        saldo_atual = self.balances.get_total_balance(user_id)
+
+        base = (
+            self.db.query(Transaction)
+            .options(joinedload(Transaction.category))
+            .filter(
+                Transaction.user_id == user_id,
+                Transaction.transaction_type.in_([TransactionType.INCOME, TransactionType.EXPENSE]),
+                Transaction.status == TransactionStatus.PENDING,
+                Transaction.paid_date.is_(None),
+            )
+        )
+
+        vencidos = (
+            base.filter(Transaction.due_date < today)
+            .order_by(asc(Transaction.due_date))
+            .all()
+        )
+        proximos = (
+            base.filter(
+                Transaction.due_date >= today, Transaction.due_date <= horizon
+            )
+            .order_by(asc(Transaction.due_date))
+            .all()
+        )
+
+        entradas = [t for t in proximos if t.transaction_type == TransactionType.INCOME]
+        saidas = [t for t in proximos if t.transaction_type == TransactionType.EXPENSE]
+
+        total_entradas = money_sum(t.base_amount for t in entradas)
+        total_saidas = money_sum(t.base_amount for t in saidas)
+        saldo_projetado = (saldo_atual + total_entradas - total_saidas).quantize(
+            Decimal("0.01")
+        )
+
+        return {
+            "reference_date": today,
+            "horizon": horizon,
+            "saldo_atual": saldo_atual,
+            "entradas_pendentes": total_entradas,
+            "saidas_pendentes": total_saidas,
+            "saldo_projetado": saldo_projetado,
+            "lancamentos_entradas": entradas,
+            "lancamentos_saidas": saidas,
+            "vencidos": vencidos,
+            "proximos_vencimentos": proximos,
+        }
 
     def get_financial_health_score(self, user_id: int) -> dict[str, Any]:
         import math
