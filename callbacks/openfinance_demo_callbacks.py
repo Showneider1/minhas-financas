@@ -14,6 +14,7 @@ from dash import Input, Output, State, html, no_update
 from app import app
 from config.logging_config import app_logger
 from database.connection import get_db_session
+from database.enums import AccountType, TransactionStatus
 from middleware.auth_context import resolve_user
 from services.account_service import AccountService
 from services.openfinance_demo_service import OpenFinanceDemoService
@@ -55,20 +56,19 @@ def _status_badge(preview_status: str) -> dbc.Badge:
 @app.callback(
     Output("openfinance-demo-account", "options"),
     Input("url", "pathname"),
-    State("auth-store", "data"),
-    prevent_initial_call=True,
+    Input("auth-store", "data"),
 )
 def load_demo_accounts(pathname, auth_data):
     """Carrega contas de demonstração (fixtures locais, conta corrente BRL)."""
     if pathname != "/importacao":
         return no_update
     if not auth_data:
-        return []
+        return [{"label": "Faça login para ver as contas", "value": ""}]
 
     try:
         user_id = resolve_user(auth_data)
     except AuthenticationError:
-        return []
+        return [{"label": "Sessão expirada — faça login novamente", "value": ""}]
 
     try:
         with get_db_session() as db:
@@ -336,20 +336,24 @@ def demo_next_page(n_clicks, items, page):
 @app.callback(
     Output("openfinance-confirm-account", "options"),
     Input("url", "pathname"),
-    State("auth-store", "data"),
-    prevent_initial_call=True,
+    Input("auth-store", "data"),
 )
 def load_demo_confirm_accounts(pathname, auth_data):
     """Carrega contas reais (não-cartão) do usuário para destino da confirmação."""
+    app_logger.debug(f"load_demo_confirm_accounts: pathname={pathname}, auth_data_keys={list(auth_data.keys()) if auth_data else None}")
     if pathname != "/importacao":
+        app_logger.debug(f"load_demo_confirm_accounts: not on /importacao, returning no_update")
         return no_update
     if not auth_data:
-        return []
+        app_logger.debug(f"load_demo_confirm_accounts: no auth_data, returning []")
+        return [{"label": "Faça login para ver as contas", "value": ""}]
 
     try:
         user_id = resolve_user(auth_data)
-    except AuthenticationError:
-        return []
+        app_logger.debug(f"load_demo_confirm_accounts: resolved user_id={user_id}")
+    except AuthenticationError as exc:
+        app_logger.debug(f"load_demo_confirm_accounts: auth error: {exc}")
+        return [{"label": "Sessão expirada — faça login novamente", "value": ""}]
 
     try:
         with get_db_session() as db:
@@ -358,9 +362,11 @@ def load_demo_confirm_accounts(pathname, auth_data):
                 for a in AccountService(db).get_user_accounts(user_id)
                 if a.account_type != AccountType.CREDIT_CARD
             ]
-        return [
-            {"label": a.name, "value": a.id} for a in accounts
-        ]
+            # Serializa DENTRO da sessão: acessar atributos ORM após o fechamento
+            # dispara DetachedInstanceError (expire_on_commit) e o seletor fica vazio.
+            options = [{"label": a.name, "value": a.id} for a in accounts]
+        app_logger.debug(f"load_demo_confirm_accounts: found {len(options)} accounts for user_id={user_id}: {[o['label'] for o in options]}")
+        return options
     except Exception as exc:
         app_logger.error(f"Erro ao carregar contas destino demo: {exc}")
         return []
@@ -378,8 +384,11 @@ def update_confirm_items(items):
         return [], []
     options = []
     for i in items:
+        item_date = i["date"]
+        if isinstance(item_date, str):
+            item_date = date.fromisoformat(item_date)
         label = (
-            f"{i['date'].strftime('%d/%m/%Y')} — {i['description']} "
+            f"{item_date.strftime('%d/%m/%Y')} — {i['description']} "
             f"({_fmt_brl(i['amount'])})"
         )
         options.append(

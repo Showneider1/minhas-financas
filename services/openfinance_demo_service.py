@@ -442,10 +442,14 @@ class OpenFinanceDemoService:
 
         # 5. Commit atômico único (ou tudo, ou nada). Sem consistência parcial.
         if imported > 0:
-            BalanceService(self.db).recalculate_and_persist(
-                destination_account_id, user_id, commit=False
-            )
             try:
+                # Flush explícito: a sessão opera com autoflush=False; sem isto
+                # a soma do saldo não enxerga as transações pendentes e
+                # persistiria um cache de saldo errado.
+                self.db.flush()
+                BalanceService(self.db).recalculate_and_persist(
+                    destination_account_id, user_id, commit=False
+                )
                 self.db.commit()
             except (IntegrityError, OperationalError):
                 # Duplicidade em corrida (duas sessões confirmam o mesmo
@@ -480,6 +484,10 @@ class OpenFinanceDemoService:
                             }
                         )
                 imported = 0
+            except Exception:
+                # Qualquer outra falha: rollback total (sem consistência parcial).
+                self.db.rollback()
+                raise
 
         balance_after = BalanceService(self.db).get_account_balance(
             destination_account_id, user_id

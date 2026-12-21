@@ -371,3 +371,30 @@ def test_coincidencia_manual_csv_fica_de_fora(
         .count()
     )
     assert count == 0
+
+
+
+def test_saldo_persistido_sincronizado_apos_confirmacao(db, sample_user):
+    """Regression: Account.balance (cache) deve coincidir com o calculado apos confirmar.
+
+    Defeito anterior: sessao com autoflush=False; a soma nao via as transacoes
+    pendentes e persistia saldo desatualizado (0) mesmo gravando o lancamento.
+    """
+    conta = _account(db, sample_user.id, initial="1000.00", name="Destino")
+    svc = _svc(db)
+    r = svc.confirm_demo_import(
+        sample_user.id,
+        "demo-conta-corrente-01",
+        *_period(),
+        ["OFX-DEMO-20261215-001"],  # Supermercado -123.45
+        conta.id,
+    )
+    assert r["imported"] == 1
+
+    db.refresh(conta)
+    calculado = BalanceService(db).get_account_balance(conta.id, sample_user.id)
+    assert calculado == Decimal("876.55")
+    # O cache persistido precisa coincidir com o calculado.
+    assert conta.balance == calculado
+    assert BalanceService(db).reconcile(sample_user.id)["ok"] is True
+

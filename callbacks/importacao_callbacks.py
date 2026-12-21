@@ -33,19 +33,18 @@ def _alert(message: str, color: str = "danger") -> dbc.Alert:
     Output("import-account", "options"),
     Input("url", "pathname"),
     Input("auth-store", "data"),
-    prevent_initial_call=True,
 )
 def load_import_accounts(pathname, auth_data):
     """Carrega contas não-cartão disponíveis para importação."""
     if pathname != "/importacao":
         return no_update
     if not auth_data:
-        return []
+        return [{"label": "Faça login para ver as contas", "value": ""}]
 
     try:
         user_id = resolve_user(auth_data)
     except AuthenticationError:
-        return []
+        return [{"label": "Sessão expirada — faça login novamente", "value": ""}]
 
     try:
         with get_db_session() as db:

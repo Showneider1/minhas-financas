@@ -61,19 +61,23 @@ def update_forecast(start_date, end_date, _reload, auth_data):
         return html.Div()
 
     try:
-        # Data de referência: hoje por padrão; se o date picker estiver preenchido,
-        # usa a data inicial como referência (não afeta a janela de 30 dias).
-        reference_date = date.today()
-        if start_date:
-            try:
-                reference_date = datetime.fromisoformat(start_date).date()
-            except (TypeError, ValueError):
-                pass
-
+        # A projeção de 30 dias é sempre relativa a HOJE (o date picker não
+        # redefine a data de referência: vencidos são aferidos contra hoje).
         with get_db_session() as db:
             data = DashboardService(db).get_projecao_30_dias(
-                user_id, reference_date=reference_date
+                user_id, reference_date=date.today()
             )
+            # Materializa os vencidos DENTRO da sessão: após o fechamento,
+            # atributos ORM expiram (DetachedInstanceError).
+            vencidos = [
+                {
+                    "due_date": t.due_date,
+                    "description": t.description,
+                    "base_amount": t.base_amount,
+                    "type": t.transaction_type.value,
+                }
+                for t in data["vencidos"]
+            ]
     except Exception as e:
         app_logger.error(f"Projeção: {e}")
         return html.Div("Erro ao carregar projeção", className="text-danger")
@@ -82,7 +86,6 @@ def update_forecast(start_date, end_date, _reload, auth_data):
     entradas = data["entradas_pendentes"]
     saidas = data["saidas_pendentes"]
     projetado = data["saldo_projetado"]
-    vencidos = data["vencidos"]
 
     projetado_cls = "text-success" if projetado >= 0 else "text-danger"
     proj_label = "🟢 Saldo positivo" if projetado >= 0 else "🔴 Saldo negativo"
@@ -93,16 +96,19 @@ def update_forecast(start_date, end_date, _reload, auth_data):
             html.Div(
                 [
                     html.Span(
-                        t.due_date.strftime("%d/%m"), className="small text-muted me-2"
+                        t["due_date"].strftime("%d/%m"), className="small text-muted me-2"
                     ),
                     html.Span(
-                        t.description,
+                        t["description"],
                         className="small fw-semibold text-truncate d-inline-block",
                         style={"maxWidth": "150px"},
                     ),
                     html.Span(
-                        _fmt_brl(t.base_amount),
-                        className=f"small fw-bold {_valor_classe(t)} float-end",
+                        _fmt_brl(t["base_amount"]),
+                        className=(
+                            "small fw-bold float-end "
+                            + ("text-success" if t["type"] == "INCOME" else "text-danger")
+                        ),
                     ),
                 ],
                 className="d-flex align-items-center mb-1",
@@ -199,7 +205,7 @@ def update_forecast(start_date, end_date, _reload, auth_data):
                                 [
                                     "Referência: ",
                                     html.Span(
-                                        reference_date.strftime("%d/%m/%Y"),
+                                        data["reference_date"].strftime("%d/%m/%Y"),
                                         className="fw-bold",
                                     ),
                                 ],

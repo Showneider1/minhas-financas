@@ -43,6 +43,24 @@ def load_recurrences(auth_data, _reload):
         with get_db_session() as db:
             svc = BillRecurrenceService(db)
             bills = svc.recurrence_bills_for_ui(user_id)
+            # Materializa os atributos ORM DENTRO da sessão: após o fechamento,
+            # expire_on_commit invalida os atributos e o acesso dispara
+            # DetachedInstanceError (a tabela não carregava).
+            from types import SimpleNamespace
+
+            bills = [
+                SimpleNamespace(
+                    id=b.id,
+                    name=b.name,
+                    bill_type=b.bill_type,
+                    amount=b.amount,
+                    recurrence=b.recurrence,
+                    due_date=b.due_date,
+                    is_paused=b.is_paused,
+                    status=b.status,
+                )
+                for b in bills
+            ]
 
         if not bills:
             return html.Div(

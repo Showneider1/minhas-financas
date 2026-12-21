@@ -55,6 +55,7 @@ def layout():
                                         [
                                             dbc.Label(
                                                 "Conta de destino",
+                                                html_for="import-account",
                                                 className="fw-bold",
                                             ),
                                             dbc.Select(
@@ -171,6 +172,7 @@ def layout():
                                                     [
                                                         dbc.Label(
                                                             "Conta de destino",
+                                                            html_for="openfinance-demo-account",
                                                             className="fw-bold small",
                                                         ),
                                                         dbc.Select(
@@ -185,6 +187,7 @@ def layout():
                                                     [
                                                         dbc.Label(
                                                             "Período",
+                                                            html_for="openfinance-demo-periodo",
                                                             className="fw-bold small",
                                                         ),
                                                         dcc.DatePickerRange(
@@ -199,9 +202,8 @@ def layout():
                                                 ),
                                                 dbc.Col(
                                                     [
-                                                        dbc.Label(
-                                                            "&nbsp;",
-                                                            className="fw-bold small",
+                                                        html.Div(
+                                                            "\u00a0", className="fw-bold small"
                                                         ),
                                                         dbc.Button(
                                                             [
@@ -220,9 +222,8 @@ def layout():
                                                 ),
                                                 dbc.Col(
                                                     [
-                                                        dbc.Label(
-                                                            "&nbsp;",
-                                                            className="fw-bold small",
+                                                        html.Div(
+                                                            "\u00a0", className="fw-bold small"
                                                         ),
                                                         html.Div(
                                                             id="openfinance-demo-feedback",
@@ -260,6 +261,7 @@ def layout():
                                                     [
                                                         dbc.Label(
                                                             "Conta destino (real)",
+                                                            html_for="openfinance-confirm-account",
                                                             className="fw-bold small",
                                                         ),
                                                         dbc.Select(
@@ -274,6 +276,7 @@ def layout():
                                                     [
                                                         dbc.Label(
                                                             "Itens a importar",
+                                                            html_for="openfinance-confirm-items",
                                                             className="fw-bold small",
                                                         ),
                                                         dcc.Checklist(
@@ -289,9 +292,8 @@ def layout():
                                                 ),
                                                 dbc.Col(
                                                     [
-                                                        dbc.Label(
-                                                            "&nbsp;",
-                                                            className="fw-bold small",
+                                                        html.Div(
+                                                            "\u00a0", className="fw-bold small"
                                                         ),
                                                         dbc.Button(
                                                             [
